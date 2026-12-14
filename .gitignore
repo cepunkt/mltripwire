@@ -1,8 +1,57 @@
+# Byte-compiled / packaging
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
+*.egg
 *.egg-info/
 dist/
 build/
+wheels/
+.eggs/
+
+# Virtual environments & secrets
+.venv/
+venv/
+env/
+ENV/
+.env
+.env.*
+
+# Test, lint, type-check & notebook caches
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Model checkpoints, LoRA weights, feature tensors & local datasets
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.gguf
+*.onnx
+*.npz
+*.npy
+*.parquet
+models/
+checkpoints/
+adapters/
+twins/
+
+# Benchmark / CLI local run outputs (committed JSON summaries live in benchmarks/**/receipts/)
+out/
+runs/
+*/out/
+benchmarks/**/out/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*~
+*.swp
+.vscode/
+.idea/
