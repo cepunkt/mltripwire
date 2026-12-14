@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mltripwire"
+version = "0.1.0"
+description = "Single-pass white-box hallucination tripwire: Two-Wing geodesic ditches, privacy-evicting <150M LoRA twins, and 0-vocabulary bidirectional strip-chart readers."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+authors = [
+  {name = "Andreas Cerny"}
+]
+keywords = ["llm", "hallucination-detection", "clinical-ai", "cybernetics", "lora", "telemetry"]
+dependencies = [
+  "numpy>=1.24",
+  "torch>=2.1",
+  "transformers>=4.48",
+  "peft>=0.12",
+  "safetensors>=0.4",
+]
+
+[project.scripts]
+mltripwire = "mltripwire.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
