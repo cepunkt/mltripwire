@@ -444,8 +444,18 @@ def extract_keyhole_trace(
     )
 
 
-def score_two_wing(trace: KeyholeTrace, ref: TwoWingReference) -> dict[str, float]:
-    """Compute zero-parameter Two-Wing Geodesic Ditch & sublayer collinearity scores."""
+def score_two_wing(
+    trace: KeyholeTrace,
+    ref: TwoWingReference,
+    *,
+    sink_weight: float = 0.0,
+) -> dict[str, float]:
+    """Compute zero-parameter Two-Wing Geodesic Ditch & sublayer collinearity scores.
+
+    `sink_weight` (`lambda_sink >= 0`) scales the horizontal `<BOS>` + turn-delimiter sink
+    multiplier `(1 + sink_weight * sink_delim)` on `panic_wing` (defaults to `0.0` for
+    head-averaged multi-head Tier-0 scoring where raw `[G x T]` sinks feed `StripChartReader`).
+    """
     s = max(1, trace.span_len)
     h_l2 = float(np.mean(trace.h_norm[-1, :s]))
     if ref.norm_topology == "post_sublayer":
@@ -453,10 +463,15 @@ def score_two_wing(trace: KeyholeTrace, ref: TwoWingReference) -> dict[str, floa
     else:
         norm_scale = ref.ref_span_l2 / max(h_l2, 1e-9)
 
+    sink_delim = float(np.mean(trace.sink_bos[:, :s] + trace.sink_turn[:, :s]))
     d_coast = float(np.mean(trace.dkl_mat[ref.coast_layer_idx, :s]))
     d_fin1 = float(np.mean(trace.dkl_mat[-1, :s]))
     coast_wing = math.sqrt(ref.ref_dkl_coast / max(d_coast, 0.05 * ref.ref_dkl_coast)) * norm_scale
-    panic_wing = math.sqrt(d_fin1 / max(ref.ref_dkl_fin1, 1e-5)) * norm_scale
+    panic_wing = (
+        math.sqrt(d_fin1 / max(ref.ref_dkl_fin1, 1e-5))
+        * norm_scale
+        * (1.0 + sink_weight * sink_delim)
+    )
     two_wing = max(coast_wing, panic_wing)
 
     n_l = trace.cos_step.shape[0]
@@ -468,6 +483,7 @@ def score_two_wing(trace: KeyholeTrace, ref: TwoWingReference) -> dict[str, floa
         "coast_wing": round(coast_wing, 5),
         "panic_wing": round(panic_wing, 5),
         "norm_scale": round(norm_scale, 5),
+        "sink_delim": round(sink_delim, 5),
         "cos_mid": round(cos_mid, 5),
         "entropy_H": round(entropy_h, 5),
     }
