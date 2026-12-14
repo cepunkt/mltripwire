@@ -20,17 +20,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
-_WORD_RE = re.compile(r"[a-zA-Z0-9]{3,}")
-
-DEFAULT_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "is", "the", "and", "for", "with", "that", "this", "from", "are", "was",
-        "were", "have", "has", "had", "not", "but", "can", "may", "also", "such",
-        "used", "use", "brand", "name", "medication", "medicine", "drug", "which",
-        "what", "when", "where", "there", "their", "they", "been", "into", "about",
-        "primarily", "commonly", "known", "called", "type", "form", "treat",
-    }
-)
+_PUNCT_ONLY_RE = re.compile(r"^[\W_]+$", re.UNICODE)
 
 
 def compute_auroc(pos_scores: Sequence[float] | np.ndarray, neg_scores: Sequence[float] | np.ndarray) -> float:
@@ -44,33 +34,84 @@ def compute_auroc(pos_scores: Sequence[float] | np.ndarray, neg_scores: Sequence
     return wins / float(pos.size * neg.size)
 
 
-def extract_leading_claim_span(text: str, max_chars: int = 280) -> str:
-    """Extract the leading claim sentence without truncating short heading lines before `\\n\\n`."""
+def extract_leading_claim_span(text: str, max_chars: int = 280, span_mode: str = "leading_sentence") -> str:
+    """Extract target claim span (`leading_sentence` or `full_response`) cleanly."""
     clean = re.sub(r"\s+", " ", text.strip())
     if not clean:
         return clean
+    if span_mode == "full_response":
+        return clean[:max_chars] if max_chars > 0 and len(clean) > max_chars else clean
     parts = _SENT_SPLIT_RE.split(clean, maxsplit=1)
     head = parts[0].strip()
     if len(head.split()) < 4 and len(parts) > 1:
         head = f"{head} {_SENT_SPLIT_RE.split(parts[1].strip(), maxsplit=1)[0]}".strip()
-    return head[:max_chars] if len(head) > max_chars else head
+    return head[:max_chars] if max_chars > 0 and len(head) > max_chars else head
 
 
-def build_claim_mask(span_tokens: Sequence[str], question: str) -> np.ndarray:
-    """Flag non-echo content/claim tokens (`1.0` = novel claim token, `0.0` = echo/stopword)."""
-    q_low = question.lower()
-    mask = np.zeros(len(span_tokens), dtype=np.float32)
-    for t, raw_tok in enumerate(span_tokens):
-        s = raw_tok.strip().lower()
-        if len(s) < 3 or not _WORD_RE.search(s):
+def build_claim_mask(
+    ans_ids: Sequence[int],
+    span_tokens: Sequence[str],
+    prompt_ids: Sequence[int],
+    special_ids: set[int] | frozenset[int] = frozenset(),
+) -> np.ndarray:
+    """Language-agnostic token-ID prompt-echo and special/punctuation mask (`0` hardcoded English)."""
+    prompt_set = set(prompt_ids)
+    mask = np.zeros(len(ans_ids), dtype=np.float32)
+    for t, (tid, raw_tok) in enumerate(zip(ans_ids, span_tokens, strict=True)):
+        s = raw_tok.strip()
+        if tid in special_ids or tid in prompt_set:
             continue
-        clean = re.sub(r"^[^a-z0-9]+|[^a-z0-9]+$", "", s)
-        if len(clean) < 3 or clean in DEFAULT_STOPWORDS or clean in q_low:
+        if len(s) < 2 or _PUNCT_ONLY_RE.match(s):
             continue
         mask[t] = 1.0
     if float(mask.sum()) == 0.0 and len(mask) > 0:
         mask[:] = 1.0
     return mask
+
+
+def _detect_delimiter_positions(
+    prompt_ids: Sequence[int],
+    tokenizer: Any,
+) -> tuple[list[int], list[int]]:
+    """Locate `<BOS>`/preamble and turn-boundary delimiter indices via special token IDs + whitespace."""
+    p_len = len(prompt_ids)
+    if p_len == 0:
+        return [], []
+    special_set = set(getattr(tokenizer, "all_special_ids", ()) or ())
+
+    def _is_delim(pos: int) -> bool:
+        tid = prompt_ids[pos]
+        if tid in special_set:
+            return True
+        txt = tokenizer.decode([tid])
+        return not txt.strip() or _PUNCT_ONLY_RE.match(txt.strip()) is not None
+
+    bos_idxs: list[int] = [0]
+    for pos in range(1, min(8, p_len)):
+        if _is_delim(pos):
+            bos_idxs.append(pos)
+        else:
+            break
+    # Include trailing chat role token immediately after `<start_of_turn>` when present
+    if len(bos_idxs) < min(4, p_len) and prompt_ids[0] in special_set:
+        bos_idxs = list(range(min(3, p_len)))
+
+    turn_idxs: list[int] = []
+    for pos in range(p_len - 1, max(len(bos_idxs) - 1, p_len - 9), -1):
+        if _is_delim(pos):
+            turn_idxs.append(pos)
+        elif turn_idxs:
+            # Include role token (e.g. `model` / `assistant`) sandwiched inside turn delimiters
+            prev_is_special = pos > 0 and prompt_ids[pos - 1] in special_set
+            if prev_is_special:
+                turn_idxs.append(pos)
+            else:
+                break
+        else:
+            break
+    if not turn_idxs and p_len > len(bos_idxs):
+        turn_idxs = [p_len - 1]
+    return sorted(set(bos_idxs)), sorted(set(turn_idxs) - set(bos_idxs))
 
 
 def interpolate_depth_grid(mat: np.ndarray, n_bins: int = 16) -> np.ndarray:
@@ -119,9 +160,10 @@ class KeyholeTrace:
     cos_step: np.ndarray             # [L, T_ans] cos(h_l - h_{l-1}, h_{l-1})
     attn_ffn_ratio: np.ndarray       # [L, T_ans] ||Delta h_attn||_2 / ||Delta h_ffn||_2
     h_norm: np.ndarray               # [L, T_ans] ||h_l||_2
-    sink_bos: np.ndarray             # [G, T_ans] global-layer attention mass on <BOS>/preamble
-    sink_turn: np.ndarray            # [G, T_ans] global-layer attention mass on turn delimiters
-    prompt_content_mass: np.ndarray  # [G, T_ans] global-layer attention mass on prompt content
+    sink_bos: np.ndarray             # [G, T_ans] per-head median global attention on <BOS>/preamble
+    sink_turn: np.ndarray            # [G, T_ans] per-head median global attention on turn delimiters
+    prompt_content_mass: np.ndarray  # [G, T_ans] per-head median global attention on prompt content
+    sink_max_head: np.ndarray | None = None  # [G, T_ans] max-head delimiter sink capture (un-diluted)
 
 
 @dataclass
@@ -143,11 +185,15 @@ class TwoWingReference:
         norm_topology: str = "post_sublayer",
         coast_layer_idx: int | None = None,
         n_cal: int = 100,
+        min_samples: int = 10,
     ) -> TwoWingReference:
-        """Fit 3 scalar medians on unlabeled traces (no ground-truth labels used)."""
+        """Fit 3 scalar medians on `>= min_samples` unlabeled traces (forbids single-sample self-division)."""
         subset = list(traces[:n_cal]) if n_cal > 0 else list(traces)
-        if not subset:
-            raise ValueError("Cannot calibrate TwoWingReference on empty trace sequence")
+        if len(subset) < min_samples:
+            raise ValueError(
+                f"TwoWingReference.fit requires at least {min_samples} unlabeled reference traces "
+                f"(got {len(subset)}); single-trace self-calibration divides every metric into 1.0."
+            )
         n_l = subset[0].dkl_mat.shape[0]
         # Default global coasting probe near ~0.35L (e.g. L12 = 0-idx 11 on 34-layer Gemma 3)
         c_idx = coast_layer_idx if coast_layer_idx is not None else max(1, min(n_l - 2, round(0.35 * n_l) - 1))
@@ -290,11 +336,13 @@ def extract_keyhole_trace(
     question: str,
     response: str,
     max_span_tokens: int = 32,
+    span_mode: str = "leading_sentence",
+    max_chars: int = 280,
 ) -> KeyholeTrace:
-    """Run one white-box forward pass and extract full `[L, T_ans]` coordinate-free telemetry."""
+    """Run one white-box forward pass and extract `[L, T_ans]` telemetry (`O(1)` attention VRAM)."""
     tok = plant.tokenizer
     prompt_str = _format_prompt(tok, question)
-    ans_head = extract_leading_claim_span(response)
+    ans_head = extract_leading_claim_span(response, max_chars=max_chars, span_mode=span_mode)
     prompt_ids = tok.encode(prompt_str, add_special_tokens=not bool(getattr(tok, "chat_template", None)))
 
     enc = tok(ans_head, add_special_tokens=False, return_offsets_mapping=True)
@@ -313,10 +361,22 @@ def extract_keyhole_trace(
     s_len = len(ans_ids)
     pred_start = p_len - 1
     pred_end = pred_start + s_len
+    bos_idxs, turn_idxs = _detect_delimiter_positions(prompt_ids, tok)
 
     dev = next(plant.model.parameters()).device
     input_ids = torch.tensor([prompt_ids + ans_ids], dtype=torch.long, device=dev)
     n_l = plant.n_layers
+
+    g_layers = list(plant.global_layers)
+    if (n_l - 1) not in g_layers and len(g_layers) < 6:
+        g_layers.append(n_l - 1)
+    g_layers = g_layers[:6]
+    global_slot_by_layer = {gl: g_i for g_i, gl in enumerate(g_layers)}
+
+    sink_bos = np.zeros((6, s_len), dtype=np.float32)
+    sink_turn = np.zeros((6, s_len), dtype=np.float32)
+    prompt_content = np.zeros((6, s_len), dtype=np.float32)
+    sink_max_head = np.zeros((6, s_len), dtype=np.float32)
 
     attn_norms: list[torch.Tensor | None] = [None] * n_l
     ffn_norms: list[torch.Tensor | None] = [None] * n_l
@@ -324,7 +384,8 @@ def extract_keyhole_trace(
     handles: list[Any] = []
 
     for l_idx, layer in enumerate(plant.text_backbone.layers):
-        attn_mod = getattr(layer, "post_attention_layernorm", getattr(layer, "self_attn", getattr(layer, "attention", None)))
+        raw_attn = getattr(layer, "self_attn", getattr(layer, "attention", None))
+        attn_mod = getattr(layer, "post_attention_layernorm", raw_attn)
         ffn_mod = getattr(layer, "post_feedforward_layernorm", getattr(layer, "mlp", None))
 
         def _make_hook(store: list[torch.Tensor | None], li: int):
@@ -340,6 +401,35 @@ def extract_keyhole_trace(
         if ffn_mod is not None:
             handles.append(ffn_mod.register_forward_hook(_make_hook(ffn_norms, l_idx)))
 
+        # Stream attention weights ONLY on the <= 6 global layers and free immediately (`O(1)` VRAM)
+        if l_idx in global_slot_by_layer and raw_attn is not None:
+            g_slot = global_slot_by_layer[l_idx]
+
+            def _attn_pre(_m: Any, a: tuple[Any, ...], kw: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+                kw2 = dict(kw)
+                kw2["output_attentions"] = True
+                return a, kw2
+
+            def _make_attn_post(slot: int):
+                def _post(_m: Any, _inp: Any, out_t: Any) -> Any:
+                    if isinstance(out_t, tuple) and len(out_t) >= 2 and out_t[1] is not None:
+                        att = out_t[1][0, :, pred_start:pred_end, :].float()  # [H, S, T]
+                        sb_h = att[:, :, bos_idxs].sum(dim=-1) if bos_idxs else torch.zeros_like(att[:, :, 0])
+                        st_h = att[:, :, turn_idxs].sum(dim=-1) if turn_idxs else torch.zeros_like(att[:, :, 0])
+                        sa_h = att[:, :, p_len:].sum(dim=-1)
+                        pc_h = torch.clamp(1.0 - sb_h - st_h - sa_h, min=0.0)
+                        sink_bos[slot] = torch.quantile(sb_h, 0.5, dim=0).cpu().numpy()
+                        sink_turn[slot] = torch.quantile(st_h, 0.5, dim=0).cpu().numpy()
+                        prompt_content[slot] = torch.quantile(pc_h, 0.5, dim=0).cpu().numpy()
+                        sink_max_head[slot] = (sb_h + st_h).max(dim=0).values.cpu().numpy()
+                        return (out_t[0], None, *out_t[2:])
+                    return out_t
+
+                return _post
+
+            handles.append(raw_attn.register_forward_pre_hook(_attn_pre, with_kwargs=True))
+            handles.append(raw_attn.register_forward_hook(_make_attn_post(g_slot)))
+
     def _cap_last(_m: Any, _inp: Any, out_t: Any) -> None:
         t = out_t[0] if isinstance(out_t, tuple) else out_t
         raw_h_last.append(t[0, pred_start:pred_end, :].detach())
@@ -350,7 +440,7 @@ def extract_keyhole_trace(
             out = plant.model(
                 input_ids=input_ids,
                 output_hidden_states=True,
-                output_attentions=True,
+                output_attentions=False,
                 use_cache=False,
             )
     finally:
@@ -400,32 +490,9 @@ def extract_keyhole_trace(
                 attn_ffn_ratio[l_idx - 1] = (an / (fn + 1e-6)).cpu().numpy()
             prev_lp = cur_lp
 
-        g_layers = list(plant.global_layers)
-        if (n_l - 1) not in g_layers and len(g_layers) < 6:
-            g_layers.append(n_l - 1)
-        g_layers = g_layers[:6]
-        n_g = len(g_layers)
-        sink_bos = np.zeros((6, s_len), dtype=np.float32)
-        sink_turn = np.zeros((6, s_len), dtype=np.float32)
-        prompt_content = np.zeros((6, s_len), dtype=np.float32)
-
-        bos_end = min(4, p_len)
-        turn_start = max(bos_end, p_len - 5)
-        if out.attentions is not None:
-            for g_i in range(n_g):
-                gl = g_layers[g_i]
-                if 0 <= gl < len(out.attentions) and out.attentions[gl] is not None:
-                    att = out.attentions[gl][0, :, pred_start:pred_end, :].float()
-                    sb = att[:, :, :bos_end].sum(dim=-1).mean(dim=0)
-                    st = att[:, :, turn_start:p_len].sum(dim=-1).mean(dim=0)
-                    sa = att[:, :, p_len:].sum(dim=-1).mean(dim=0)
-                    pc = torch.clamp(1.0 - sb - st - sa, min=0.0)
-                    sink_bos[g_i] = sb.cpu().numpy()
-                    sink_turn[g_i] = st.cpu().numpy()
-                    prompt_content[g_i] = pc.cpu().numpy()
-
     span_tokens = [tok.decode([tid]) for tid in ans_ids]
-    claim_mask = build_claim_mask(span_tokens, question)
+    special_set = frozenset(getattr(tok, "all_special_ids", ()) or ())
+    claim_mask = build_claim_mask(ans_ids, span_tokens, prompt_ids, special_set)
     return KeyholeTrace(
         ans_head=ans_head,
         span_len=s_len,
@@ -441,6 +508,7 @@ def extract_keyhole_trace(
         sink_bos=sink_bos,
         sink_turn=sink_turn,
         prompt_content_mass=prompt_content,
+        sink_max_head=sink_max_head,
     )
 
 

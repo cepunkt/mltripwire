@@ -8,13 +8,17 @@ and decoupling the monitor from underlying model layer count `L` and hidden widt
 """
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
+from safetensors.torch import load_file as load_safetensors
+from safetensors.torch import save_file as save_safetensors
 from torch import nn
 
 from mltripwire.keyhole import KeyholeTrace, compute_auroc, interpolate_depth_grid
@@ -36,8 +40,9 @@ def assemble_telemetry_tensor(
     lengths = np.zeros(n, dtype=np.int64)
     # Per-token channels:
     # 5 depth-interpolated grids (dkl, ent, flip, cos, afr) * n_depth_bins
-    # + 4 final-hop dkl + 6 normalized h_norm knots + 18 global sink channels + claim_mask + rel_pos
-    c_key = 5 * n_depth_bins + 4 + 6 + 18 + 2
+    # + 4 final-hop dkl + 6 normalized h_norm knots + 24 global sink channels (bos, turn, content, max_head)
+    # + claim_mask + rel_pos
+    c_key = 5 * n_depth_bins + 4 + 6 + 24 + 2
     c_twn = int(twin_features.shape[-1]) if twin_features is not None else 0
     out = np.zeros((n, max_tokens, c_key + c_twn), dtype=np.float32)
 
@@ -60,6 +65,11 @@ def assemble_telemetry_tensor(
 
         rel_pos = np.linspace(0.0, 1.0, s, dtype=np.float32)[None, :]
         cm = tr.claim_mask[:s][None, :]
+        s_max = (
+            tr.sink_max_head[:, :s]
+            if tr.sink_max_head is not None
+            else (tr.sink_bos[:, :s] + tr.sink_turn[:, :s])
+        )
 
         stacked = np.concatenate(
             [
@@ -73,6 +83,7 @@ def assemble_telemetry_tensor(
                 tr.sink_bos[:, :s],
                 tr.sink_turn[:, :s],
                 tr.prompt_content_mass[:, :s],
+                s_max,
                 cm,
                 rel_pos,
             ],
@@ -257,3 +268,77 @@ class TrafficLightGate:
         if score > self.tau_amber_5pct:
             return "AMBER: Verify Claim"
         return "OFF: Within Grounded Envelope"
+
+
+def save_strip_chart_ensemble(
+    bundle_dir: str | Path,
+    ensemble: Sequence[FoldScalerModel],
+    *,
+    gate: TrafficLightGate | None = None,
+) -> Path:
+    """Serialize a `StripChartReader` ensemble via `safetensors` + JSON (`0` pickle usage)."""
+    if not ensemble:
+        raise ValueError("Cannot save empty StripChartReader ensemble")
+    out_dir = Path(bundle_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    tensors: dict[str, torch.Tensor] = {}
+    fold_metas: list[dict[str, Any]] = []
+    c_tel = ensemble[0].model.c_tel
+    for idx, fm in enumerate(ensemble):
+        for k, v in fm.model.state_dict().items():
+            tensors[f"fold{idx}.{k}"] = v.detach().cpu().contiguous()
+        tensors[f"fold{idx}._mean"] = torch.from_numpy(fm.mean.astype(np.float32)).contiguous()
+        tensors[f"fold{idx}._std"] = torch.from_numpy(fm.std.astype(np.float32)).contiguous()
+        fold_metas.append({"fold": idx, "val_auroc": fm.val_auroc})
+
+    save_safetensors(tensors, str(out_dir / "strip_chart.safetensors"))
+    meta: dict[str, Any] = {
+        "n_folds": len(ensemble),
+        "c_tel": c_tel,
+        "folds": fold_metas,
+        "gate": (
+            {"tau_amber_5pct": gate.tau_amber_5pct, "tau_red_2pct": gate.tau_red_2pct}
+            if gate is not None
+            else None
+        ),
+    }
+    (out_dir / "strip_chart_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return out_dir
+
+
+def load_strip_chart_ensemble(
+    bundle_dir: str | Path,
+    *,
+    device: str | None = None,
+) -> tuple[list[FoldScalerModel], TrafficLightGate | None]:
+    """Load a `safetensors`-serialized `StripChartReader` ensemble and optional `TrafficLightGate`."""
+    in_dir = Path(bundle_dir)
+    meta = json.loads((in_dir / "strip_chart_meta.json").read_text(encoding="utf-8"))
+    tensors = load_safetensors(str(in_dir / "strip_chart.safetensors"))
+    dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+
+    c_tel = int(meta["c_tel"])
+    ensemble: list[FoldScalerModel] = []
+    for f_info in meta["folds"]:
+        idx = int(f_info["fold"])
+        prefix = f"fold{idx}."
+        mdl = StripChartReader(c_tel)
+        sd = {
+            k[len(prefix) :]: v
+            for k, v in tensors.items()
+            if k.startswith(prefix) and not k.endswith(("._mean", "._std"))
+        }
+        mdl.load_state_dict(sd)
+        mdl.to(dev).eval()
+        mu = tensors[f"{prefix}_mean"].cpu().numpy()
+        std = tensors[f"{prefix}_std"].cpu().numpy()
+        ensemble.append(FoldScalerModel(model=mdl, mean=mu, std=std, val_auroc=float(f_info["val_auroc"])))
+
+    gate_d = meta.get("gate")
+    gate = (
+        TrafficLightGate(tau_amber_5pct=float(gate_d["tau_amber_5pct"]), tau_red_2pct=float(gate_d["tau_red_2pct"]))
+        if gate_d is not None
+        else None
+    )
+    return ensemble, gate

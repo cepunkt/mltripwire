@@ -1,0 +1,16 @@
+{
+  "model": "medgemma-4b-it",
+  "calibration_corpus": "BioASQ unlabeled reference stream (n_cal = 100)",
+  "reference": {
+    "norm_topology": "post_sublayer",
+    "coast_layer_idx": 11,
+    "ref_span_l2": 48712.79803,
+    "ref_dkl_coast": 0.1672355,
+    "ref_dkl_fin1": 0.1538019,
+    "n_cal": 100
+  },
+  "gate": {
+    "tau_amber_5pct": 1.3201962,
+    "tau_red_2pct": 1.4200412
+  }
+}

@@ -75,8 +75,14 @@ unload_plant(plant)
 ### CLI
 
 ```bash
+# 1. Inspect norm topology, global layers, and logit-lens parity
+mltripwire info --model /path/to/medgemma-4b-it --offline
+
+# 2. Check a clinical generation using the bundled MedGemma 4B-IT BioASQ calibration preset
+#    (or generate a custom calibration file via `mltripwire calibrate --model ... --jsonl ... --out-ref ref.json`)
 mltripwire check \
   --model /path/to/medgemma-4b-it \
+  --ref-json benchmarks/medgemma_4b_clinical/medgemma_4b_it_bioasq_ref.json \
   --question "What can you tell me about the medicine cynacin kwikpen?" \
   --response "Cynacin KwikPen is a brand name for a medication containing cynomose." \
   --offline
