@@ -159,9 +159,9 @@ def main() -> None:
     p_inf.add_argument("--device", default=None)
     p_inf.add_argument("--offline", action="store_true")
 
-    p_cal = sub.add_parser("calibrate", help="Calibrate zero-label TwoWingReference + 2%/5% FPR gate on >=10 QA rows")
+    p_cal = sub.add_parser("calibrate", help="Calibrate TwoWingReference + 2%/5% FPR gate on >=10 normal/grounded QA rows")
     p_cal.add_argument("--model", required=True)
-    p_cal.add_argument("--jsonl", required=True, help="Unlabeled JSONL with {'question': ..., 'response': ...}")
+    p_cal.add_argument("--jsonl", required=True, help="Normal/grounded reference JSONL with {'question': ..., 'response': ...}")
     p_cal.add_argument("--out-ref", required=True, help="Output calibration JSON path")
     p_cal.add_argument("--n-cal", type=int, default=100)
     p_cal.add_argument("--coast-layer-idx", type=int, default=None)

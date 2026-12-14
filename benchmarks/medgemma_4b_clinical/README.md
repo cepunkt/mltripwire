@@ -1,6 +1,6 @@
 # Clinical Benchmark Suite: `MedGemma 4B-IT` Single-Pass Tripwire, `< 270M` Privacy-Evicting Twins, and `0`-Vocab Strip-Chart Readers
 
-Self-contained clinical and cross-domain benchmark receipts accompanying `mltripwire` (`v0.1.0`), evaluated on **`MedGemma 4B-IT`** (`d = 2,560, L = 34, |V| = 262,208`), **`Gemma 3 4B-IT`**, five `< 270M` `r = 8` `LoRA` reference twins (`pythia-14m / 31m / 70m-deduped`, `smollm2-135m`, `gemma-3-270m`), and two bidirectional `BERT` baselines (`SapBERT-from-PubMedBERT-fulltext` `109M`, `bge-small-en-v1.5` `33M`) over the public `hprobes` clinical reliability datasets (`arXiv:2609.29781`).
+Self-contained clinical and cross-domain benchmark receipts accompanying `mltripwire` (`v0.2.0`), evaluated on **`MedGemma 4B-IT`** (`d = 2,560, L = 34, |V| = 262,208`), **`Gemma 3 4B-IT`**, five `< 270M` `r = 8` `LoRA` reference twins (`pythia-14m / 31m / 70m-deduped`, `smollm2-135m`, `gemma-3-270m`), and two bidirectional `BERT` baselines (`SapBERT-from-PubMedBERT-fulltext` `109M`, `bge-small-en-v1.5` `33M`) over the public `hprobes` clinical reliability datasets (`arXiv:2609.29781`).
 
 Committed JSON receipts:
 - [`receipts/stage1_2_twowing_and_twin_triage.json`](receipts/stage1_2_twowing_and_twin_triage.json)
