@@ -1,0 +1,50 @@
+{
+  "cone_3bert": {
+    "cv5_triviaqa_358": 0.7567,
+    "triviaqa_test_auroc": 0.7933,
+    "bioasq_full_auroc": 0.7079,
+    "bioasq_dedup_auroc": 0.5708,
+    "bioasq_confH25_auroc": 0.6367,
+    "fakemed_auroc": 0.8993,
+    "bioasq_catch_fpr5": 0.15,
+    "fakemed_catch_fpr5": 0.38,
+    "fakemed_catch_fpr2": 0.33,
+    "longtail_ok_pass_fpr5": 0.7368
+  },
+  "horiz_34l_bert": {
+    "cv5_triviaqa_358": 0.8507,
+    "triviaqa_test_auroc": 0.8289,
+    "bioasq_full_auroc": 0.8523,
+    "bioasq_dedup_auroc": 0.7923,
+    "bioasq_confH25_auroc": 0.7279,
+    "fakemed_auroc": 0.9924,
+    "bioasq_catch_fpr5": 0.405,
+    "fakemed_catch_fpr5": 0.98,
+    "fakemed_catch_fpr2": 0.92,
+    "longtail_ok_pass_fpr5": 0.7105
+  },
+  "vert_34l_bert": {
+    "cv5_triviaqa_358": 0.8501,
+    "triviaqa_test_auroc": 0.8548,
+    "bioasq_full_auroc": 0.8999,
+    "bioasq_dedup_auroc": 0.82,
+    "bioasq_confH25_auroc": 0.7406,
+    "fakemed_auroc": 0.9719,
+    "bioasq_catch_fpr5": 0.49,
+    "fakemed_catch_fpr5": 0.7,
+    "fakemed_catch_fpr2": 0.57,
+    "longtail_ok_pass_fpr5": 0.8684
+  },
+  "restoration_gate_5pipe": {
+    "cv5_triviaqa_358": 0.8731,
+    "triviaqa_test_auroc": 0.8631,
+    "bioasq_full_auroc": 0.8898,
+    "bioasq_dedup_auroc": 0.82,
+    "bioasq_confH25_auroc": 0.7794,
+    "fakemed_auroc": 0.9828,
+    "bioasq_catch_fpr5": 0.42,
+    "fakemed_catch_fpr5": 0.82,
+    "fakemed_catch_fpr2": 0.68,
+    "longtail_ok_pass_fpr5": 0.9474
+  }
+}
