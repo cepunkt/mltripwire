@@ -1,7 +1,7 @@
 # mltripwire: Single-Pass Geodesic Hallucination Tripwire & Privacy-Evicting Ashby Twins
 > Single-pass, coordinate-free confabulation detection for open-weights language models—built for clinical and regulated deployments under **Apache-2.0**.
 
-Companion software and empirical benchmark suite for [`cepunkt/mlpoking`](https://github.com/cepunkt/mlpoking) ([`DOI: 10.5281/zenodo.25183925`](https://doi.org/10.5281/zenodo.25183925), [`engineering/` mechanism derivations](https://github.com/cepunkt/mlpoking/tree/master/engineering)).
+Companion software and empirical benchmark suite for [`cepunkt/mlpoking`](https://github.com/cepunkt/mlpoking) ([`DOI: 10.5281/zenodo.24729502`](https://doi.org/10.5281/zenodo.24729502), [`engineering/` mechanism derivations](https://github.com/cepunkt/mlpoking/tree/master/engineering)), [`cepunkt/mllabs`](https://github.com/cepunkt/mllabs), [`cepunkt/mlworkshop`](https://github.com/cepunkt/mlworkshop), and [`cepunkt/natspace`](https://github.com/cepunkt/natspace).
 
 ---
 

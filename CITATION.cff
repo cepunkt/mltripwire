@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "Licensed under Apache-2.0. Reference metadata if useful:"
+title: "mltripwire: Single-Pass Geodesic Hallucination Tripwire and Privacy-Evicting Ashby Twins"
+type: software
+authors:
+  - family-names: Cerny
+    given-names: Andreas
+    alias: cepunkt
+    orcid: "https://orcid.org/0009-0003-2889-7200"
+repository-code: "https://github.com/cepunkt/mltripwire"
+url: "https://github.com/cepunkt/mltripwire"
+license: Apache-2.0
+version: "0.2.0"
+date-released: "2026-12-16"
