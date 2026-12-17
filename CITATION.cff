@@ -6,8 +6,10 @@ authors:
   - family-names: Cerny
     given-names: Andreas
     alias: cepunkt
+    email: "cepunkt@siglost.at"
     orcid: "https://orcid.org/0009-0003-2889-7200"
 repository-code: "https://github.com/cepunkt/mltripwire"
+repository-artifact: "https://git.siglost.at/cepunkt/mltripwire"
 url: "https://github.com/cepunkt/mltripwire"
 license: Apache-2.0
 version: "0.2.0"

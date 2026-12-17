@@ -102,3 +102,5 @@ mltripwire check \
 ## License
 
 Licensed under the **Apache License, Version 2.0** ([`LICENSE`](LICENSE)) — includes explicit Section 3 patent grant for clinical, academic, and enterprise deployment.
+
+Mirrors: [`git.siglost.at/cepunkt/mltripwire`](https://git.siglost.at/cepunkt/mltripwire) · [`cgit.siglost.at/mltripwire.git`](https://cgit.siglost.at/mltripwire.git) · Contact: [`cepunkt@siglost.at`](mailto:cepunkt@siglost.at) · Security: [`SECURITY.md`](SECURITY.md)
